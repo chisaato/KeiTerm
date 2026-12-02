@@ -11,6 +11,9 @@
 *.db-shm
 *.db-wal
 
+# 本机运行时数据目录（数据库、日志、设备 ID），与仓库同名的 KeiTerm/ 不是源码
+/KeiTerm/
+
 # User-specific files
 *.rsuser
 *.suo

@@ -6,6 +6,9 @@ using Avalonia.Skia;
 using Kei.Term.App.Services;
 using System;
 using Kei.Term.Infrastructure.Storage;
+#if DEBUG
+using Spyglass.Agent.Advanced;
+#endif
 
 namespace Kei.Term.App;
 
@@ -63,6 +66,13 @@ sealed class Program
         // 全局菜单开关必须在 AppBuilder 阶段决定：X11 后端的 DBusMenu 导出器只在窗口创建时
         // 按 UseDBusMenu 决定是否注册，运行期无法切换——故此处直接读 settings.json，
         // 用户改动该设置后需重启应用生效。非 X11 平台该选项无副作用。
-        return builder.With(NativeMenuSettings.CreateX11Options(AppPaths.SettingsFile));
+        builder = builder.With(NativeMenuSettings.CreateX11Options(AppPaths.SettingsFile));
+
+#if DEBUG
+        // 仅 Debug 接入 Spyglass 调试代理（含样式级联/绑定详情），Release 构建不引用该程序集。
+        builder = builder.UseSpyglassAdvanced(options => options.ApplicationName = "KeiTerm");
+#endif
+
+        return builder;
     }
 }
