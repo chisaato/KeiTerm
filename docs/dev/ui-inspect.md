@@ -1,47 +1,52 @@
 # 会话树 UI 数值调试
 
-只在 **Debug** 构建里检查布局、试 Margin / Width。Release 不引用诊断程序集，F12 不会接通。
+只在 **Debug** 构建里检查布局、试 Margin / Width 与 XAML 热重载。Release 不引用诊断或热重载程序集，不会暴露调试端口或打包多余 DLL。
 
-## F12：Developer Tools
+## Spyglass：UI 检查器与 MCP
 
-Avalonia 12 已移除 `Avalonia.Diagnostics` / `AttachDevTools()`。本仓库用 `AvaloniaUI.DiagnosticsSupport` 2.2.3，在 `App.Initialize` 里于 `DEBUG` 下调用 `AttachDeveloperTools()`（默认手势 F12）。非 Debug 配置该包 `IncludeAssets=None`，调用不能拿到 `DEBUG` 外面，否则 Release 编不过，发布产物也会多一个诊断 DLL。
+Avalonia 12 已移除内置 `Avalonia.Diagnostics` / `AttachDevTools()`。本仓库在 **Debug** 构建下使用开源的 **Spyglass**（`TKCode.Spyglass.Agent.Advanced` + `TKCode.Spyglass.HotReload`）：`src/Kei.Term.App/Program.cs` 仅在 `#if DEBUG` 内调用 `UseSpyglassAdvanced()`，`Kei.Term.App.csproj` 仅在 `Configuration == Debug` 时引用相关包。
 
 一次准备：
 
 ```bash
-dotnet tool install --global AvaloniaUI.DeveloperTools
-# 升级：dotnet tool update --global AvaloniaUI.DeveloperTools
+dotnet tool install --global TKCode.Spyglass --version 0.2.3
+# 升级：dotnet tool update --global TKCode.Spyglass
 dotnet run --project src/Kei.Term.App/Kei.Term.App.csproj
 ```
 
-应用起来后按 **F12**。诊断包会拉起 `avdt` 并连到本机 `29414`。工具进程第一次要登录 Avalonia 账号激活，之后可离线。Linux 上若提示找不到 `avdt`，把 `$HOME/.dotnet/tools` 加进 `PATH`。
+Linux 上若提示找不到 `spyglass`，把 `$HOME/.dotnet/tools` 加进 `PATH`。
 
-元素树里模板内容收在 `/template/` 下。常用操作：
+应用启动后默认通过本机 WebSocket（`127.0.0.1:29500`）连接 Spyglass：
 
 | 操作 | 作用 |
 | --- | --- |
-| Ctrl+Shift+C | 点选应用里的控件，在元素树定位 |
-| Ctrl+Shift+H | 悬停高亮（边距 / 内边距 / 边界） |
-| 属性面板 | 改选中元素的 `Width`、`Margin`、`Height` 等，立刻作用于这次进程 |
+| Ctrl+Shift+I（macOS Cmd+Option+I） | 唤起并置前 Spyglass 窗口（未运行则自动拉起） |
+| Ctrl+Shift+C（macOS Cmd+Shift+C） | 点选应用里的控件，在元素树定位 |
+| 元素 / 样式 / 资源面板 | 实时改 `Width`、`Margin`、颜色，强制 `:pointerover`/`:pressed`，查看样式级联来源，并支持一键重置（`changes_reset`） |
 
-属性面板的修改只活在当前进程，不写回 `.axaml`。满意的数值要自己抄回源码。会话树箭头在 `TreeViewItem` 的控件主题里，选中行后展开 `/template/`，找 `PART_ExpandCollapseChevronContainer`（占位）和 `PART_ExpandCollapseChevron`（箭头按钮）。
+属性面板与资源编辑的修改只活在当前进程，不写回 `.axaml`。满意的数值要自己抄回源码。会话树箭头在 `TreeViewItem` 的控件主题里，选中行后查看其模板子节点，找 `PART_ExpandCollapseChevronContainer`（占位）和 `PART_ExpandCollapseChevron`（箭头按钮）。
+
+### OpenCode MCP 接入
+
+仓库根目录的 [opencode.jsonc](../../opencode.jsonc) 已配置项目级 `spyglass` MCP（执行 `spyglass mcp`）：
+
+- 若 Spyglass GUI 已在 `127.0.0.1:29500` 运行，`spyglass mcp` 会自动转发到同一会话，AI 代理与 GUI 共享连接的应用；若未开启 GUI，`spyglass mcp` 会自行托管 hub。
+- 如需限制 AI 修改属性或向终端/弹窗发送键鼠输入，可在本地覆盖命令参数加上 `--read-only` 或 `--no-input`。
 
 ## XAML 热重载
 
-`dotnet watch` 本身只会按 .NET Hot Reload 规则更新 C#。Avalonia 12 的 `.axaml` 原地热重载要另外引用授权包 `AvaloniaUI.DiagnosticsSupport.HotReload`（当前 1.0.1）。没有密钥时这个包一初始化就抛 `AvaloniaLicensingException`，所以工程**不会无条件引用它**。
-
-密钥在构建期与运行期各走一遍什么校验、产物里会留下什么，见 [`avalonia-licensing.md`](avalonia-licensing.md)。
-
-有 Plus / Pro / Enterprise（或仍覆盖该产品的旧 Accelerate）密钥时：
+Debug 构建已无条件接入零密钥的 `TKCode.Spyglass.HotReload`。在 Spyglass GUI 或无界面 hub 运行期间保存任意 `.axaml` 文件，运行中的窗口会原地更新并保留 `DataContext`、输入文本、选中状态、滚动位置与焦点；无 `x:Class` 的样式与资源字典（如 `KeiTokens.axaml`、`KeiControls.axaml`）也会同步刷新并重应用 `{StaticResource}` 宿主：
 
 ```bash
-export AvaloniaUILicenseKey='从 Avalonia Portal 复制的运行时密钥'
+# 方式 1：只开无界面 hub（不需要图形界面检查器时）
+spyglass serve
+
+# 方式 2：同时支持 C# 热重载与 XAML 热重载
 dotnet watch run --project src/Kei.Term.App/Kei.Term.App.csproj
+# 若同时开着 spyglass serve，可加 --no-watch 避免同一次 .axaml 保存被应用两次
 ```
 
-`Kei.Term.App.csproj` 在 Debug 且该属性非空时才加入包引用。同名 MSBuild 属性也可以，密钥不要写进仓库。包会自己注册，不需要启动代码。保存 `.axaml` 后，控件、样式、资源字典、数据模板会打进正在跑的进程。
-
-没有密钥时不要指望原地热重载。`dotnet watch` 仍会在 `.axaml` 变更后重新编译；生成代码若被 .NET 判定为 rude edit，进程会重启，界面状态会丢。这不是官方热重载。
+Debug 构建中 `TKCode.Spyglass.HotReload` 会接管视图 `InitializeComponent` 生成并将 `x:Name` 字段转为按需查找属性，以避免 `dotnet watch` 下新增或调整 `x:Name` 触发陈旧引用。
 
 下面这些改动热重载覆盖不了，必须停掉进程重新构建：
 
